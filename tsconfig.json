@@ -5,8 +5,8 @@
     "module": "ES2020",
     "target": "ES2020",
     "moduleResolution": "Bundler",
-    "types": [],
-    "lib": ["ES2020", "DOM"],
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "types": ["node"],
   
     "sourceMap": true,
     "declaration": true,
@@ -21,5 +21,5 @@
     "moduleDetection": "force",
     "skipLibCheck": true,
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "src/server.ts"]
 }

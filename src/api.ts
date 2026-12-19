@@ -1,34 +1,64 @@
 import type { NewRecipe, Recipe, RecipeUpdate } from "./types.js";
 import { parseRecipe, parseRecipes } from "./parse.js";
 
-const API_URL = "http://localhost:3001/recipes";
+const API_URL = "http://localhost:3001/api/recipes";
 
-async function request(url: string, init?: RequestInit): Promise<unknown> {
-  const response = await fetch(url, init);
+function handleUnauthorized(): void {
+  const authSection = document.querySelector<HTMLElement>("#auth-section");
+  const appContent = document.querySelector<HTMLElement>("#app-content");
+  const userBar = document.querySelector<HTMLElement>("#user-bar");
+  const loginForm = document.querySelector<HTMLFormElement>("#login-form");
+  const registerForm = document.querySelector<HTMLFormElement>("#register-form");
+
+  if (authSection) authSection.hidden = false;
+  if (appContent) appContent.hidden = true;
+  if (userBar) userBar.hidden = true;
+  if (loginForm) loginForm.hidden = false;
+  if (registerForm) registerForm.hidden = true;
+}
+
+async function request(url: string, options: RequestInit = {}): Promise<unknown> {
+  const response = await fetch(url, {
+    ...options,
+    credentials: "include"
+  });
 
   if (!response.ok) {
+   
+    if (response.status === 401) {
+      handleUnauthorized();
+      throw new Error("Сессия истекла. Войдите снова.");
+    }
     throw new Error(`Сервер вернул ошибку: ${response.status}`);
+  }
+
+  if (response.status === 204) {
+    return undefined;
   }
 
   const data: unknown = await response.json();
   return data;
 }
 
-export async function fetchRecipes(
-  query = "",
-  signal?: AbortSignal
-): Promise<Recipe[]> {
-  const text = query.trim();
-  const url = text
-    ? `${API_URL}?title_like=${encodeURIComponent(text)}`
-    : API_URL;
+export async function fetchRecipes(query = "", signal?: AbortSignal): Promise<Recipe[]> {
+  const params = new URLSearchParams();
 
-  return parseRecipes(await request(url, { signal }));
+  if (query.trim()) {
+    params.set("search", query.trim());
+  }
+
+  const queryString = params.toString();
+  const suffix = queryString ? `?${queryString}` : "";
+
+  const data = await request(
+    `${API_URL}${suffix}`,
+    { signal }
+  );
+  return parseRecipes(data);
 }
 
 export type FetchRecipesResult = Awaited<ReturnType<typeof fetchRecipes>>;
 export type FetchRecipesArguments = Parameters<typeof fetchRecipes>;
-
 
 export async function createRecipeOnServer(
   recipe: NewRecipe
@@ -74,5 +104,3 @@ const validChanges: RecipeUpdate = {
   title: "Новые сырники",
   cookingTime: 25
 };
-// const invalidChanges: RecipeUpdate = { id: "10" };
-//  const invalidField: RecipeUpdate = { price: 100 };

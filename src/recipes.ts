@@ -1,5 +1,7 @@
-//  Задание 1 и блок коментов
+
 import type { Recipe, RecipeDraft, RecipeFilter, Review, SortOrder, CategoryLabels, RecipeSortKey } from "./types.js";
+
+
 
 export const CATEGORY_LABELS = {
   "Завтрак": "Утренние блюда",
@@ -119,6 +121,8 @@ export function sortRecipes(
 
 
 
+
+
 // Доп. блок отзывов: Добавление нового отзыва
 export function addReviewToRecipe(
   recipes: Recipe[],
@@ -181,3 +185,11 @@ export function deleteReviewFromRecipe(
   });
 }
 
+export function paginate<T>(
+  items: T[],
+  page: number,
+  pageSize: number
+): T[] {
+  const start = (page - 1) * pageSize;
+  return items.slice(start, start + pageSize);
+}

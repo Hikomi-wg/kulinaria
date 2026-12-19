@@ -1,9 +1,11 @@
-// Задание 1:
+import { initAuth } from "./auth.js";
 import type { Category, NewRecipe, Recipe, RecipeDraft, RecipeFilter, SortOrder, RecipeUpdate } from "./types.js";
 import { withRetry } from "./retry.js";
 import { isCategory } from "./parse.js";
 
 import { debounce } from "./debounce.js";
+
+import { addRecentRecipe, getRecentRecipes } from "./recent.js"
 
 import {
   fetchRecipes,
@@ -28,7 +30,8 @@ import {
   updateRecipe,
   addReviewToRecipe,
   toggleReviewLike,
-  deleteReviewFromRecipe 
+  deleteReviewFromRecipe,
+  paginate
 } from "./recipes.js";
 
 import {
@@ -62,13 +65,20 @@ import {
   retryButton,
   sortKeySelect,
   sortDirectionSelect,
-  editRecipeForm, editRecipeId, editRecipeTitle, editRecipeCategory, editRecipeServings, editRecipeTime, editRecipeIngredients, editRecipeInstructions, editMessage, cancelEditButton
+  editRecipeForm, editRecipeId, editRecipeTitle, editRecipeCategory, editRecipeServings, editRecipeTime, editRecipeIngredients, editRecipeInstructions, editMessage, cancelEditButton,
+  pagination, prevPageButton, nextPageButton, pageInfo,
+   recentRecipesContainer, renderRecentRecipes
 } from "./ui.js";
 
+
+let editFormDirty = false;
 
 let recipes: Recipe[] = [];
 
 let state: LoadState = { status: "loading" };
+
+let currentPage = 1;
+const PAGE_SIZE = 6;
 
 function setState(next: LoadState): void {
   state = next;
@@ -106,15 +116,16 @@ function render(): void {
       renderMessage(`Не удалось загрузить: ${state.message}`);
       break;
 
-    case "success":
-      // Задание 3 - счетчики категорий
+    case "success": {
+     
       updateCategoryFilterOptions(getCategoryCounts(state.recipes));
+
+      renderRecentRecipes(getRecentRecipes(state.recipes));
 
       const filtered = filterRecipes(state.recipes, getFilter());
 
       // Задание 1 - сортировка по времени
       let result = sortRecipesByTime(filtered, sortSelect.value as SortOrder);
-
 
       const sortKey = sortKeySelect.value;
       const sortDir = sortDirectionSelect.value === "desc" ? "desc" : "asc";
@@ -122,15 +133,26 @@ function render(): void {
       if (sortKey === "title" || sortKey === "servings" || sortKey === "cookingTime") {
         result = sortRecipes(result, sortKey, sortDir);
       }
-    
 
-      renderRecipes(result);
+      const totalPages = Math.max(1, Math.ceil(result.length / PAGE_SIZE));
+      currentPage = Math.min(currentPage, totalPages);
+      const visibleRecipes = paginate(result, currentPage, PAGE_SIZE);
+
+      renderRecipes(visibleRecipes);
+      pagination.hidden = result.length <= PAGE_SIZE;
+      pageInfo.textContent = `Страница ${currentPage} из ${totalPages}`;
+      prevPageButton.disabled = currentPage === 1;
+      nextPageButton.disabled = currentPage === totalPages;
       break;
+    }
 
     default:
       assertNever(state);
   }
 }
+
+
+
 
 
 
@@ -143,6 +165,7 @@ async function search(): Promise<void> {
 
   try {
     const recipes = await fetchRecipes(searchInput.value, signal);
+    currentPage = 1; // Пагинация: сбрасываем страницу при новом поисковом запросе
     setState({ status: "success", recipes });
   } catch (error: unknown) {
     if (error instanceof DOMException && error.name === "AbortError") {
@@ -157,17 +180,39 @@ searchInput.addEventListener(
   debounce(() => void search(), 300)
 );
 
-categoryFilter.addEventListener("change", render);
-sortKeySelect.addEventListener("change", render);
-sortDirectionSelect.addEventListener("change", render);
-favoritesOnly.addEventListener("change", render);
-retryButton.addEventListener("click", () => void init()); 
+categoryFilter.addEventListener("change", () => {
+  currentPage = 1; 
+  render();
+});
+
+sortKeySelect.addEventListener("change", () => {
+  currentPage = 1; 
+  render();
+});
+
+sortDirectionSelect.addEventListener("change", () => {
+  currentPage = 1; 
+  render();
+});
+
+favoritesOnly.addEventListener("change", () => {
+  currentPage = 1; 
+  render();
+});
+
+retryButton.addEventListener("click", () => void init());
 
 // Задание 1
-sortSelect.addEventListener("change", render);
+sortSelect.addEventListener("change", () => {
+  currentPage = 1; 
+  render();
+});
 
 // Задание 2
-quickOnly.addEventListener("change", render);
+quickOnly.addEventListener("change", () => {
+  currentPage = 1; 
+  render();
+});
 
 // Задание 5
 resetFiltersBtn.addEventListener("click", () => {
@@ -176,8 +221,70 @@ resetFiltersBtn.addEventListener("click", () => {
   sortSelect.value = "none";
   favoritesOnly.checked = false;
   quickOnly.checked = false;
+  currentPage = 1; 
   render();
 });
+
+
+prevPageButton.addEventListener("click", () => {
+  if (currentPage > 1) {
+    currentPage -= 1;
+    render();
+  }
+});
+
+nextPageButton.addEventListener("click", () => {
+  currentPage += 1;
+  render();
+});
+
+
+function showRecipeDetails(id: string): void {
+  if (state.status !== "success") return;
+  const recipe = state.recipes.find((item) => item.id === id);
+  if (!recipe) return;
+
+  addRecentRecipe(recipe.id);
+  renderRecentRecipes(getRecentRecipes(state.recipes));
+
+  window.alert(
+    `${recipe.title}\n\n` +
+    `Категория: ${recipe.category}\n` +
+    `Время: ${recipe.cookingTime} мин.\n` +
+    `Порций: ${recipe.servings}\n\n` +
+    `Ингредиенты:\n${recipe.ingredients.join("\n")}\n\n` +
+    `Приготовление:\n${recipe.instructions}`
+  );
+}
+
+
+// Вынесли открытие формы редактирования в отдельную функцию
+function openEditForm(recipe: Recipe): void {
+  editFormDirty = false;
+  editRecipeId.value = recipe.id;
+  editRecipeTitle.value = recipe.title;
+  editRecipeCategory.value = recipe.category;
+  editRecipeServings.value = String(recipe.servings);
+  editRecipeTime.value = String(recipe.cookingTime);
+  editRecipeIngredients.value = recipe.ingredients.join(", ");
+  editRecipeInstructions.value = recipe.instructions;
+  editMessage.textContent = "";
+  editRecipeForm.hidden = false;
+  editRecipeForm.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+editRecipeForm.addEventListener("input", () => {
+  editFormDirty = true;
+});
+
+
+
+function closeEditForm(): void {
+  editFormDirty = false;
+  editRecipeForm.reset();
+  editRecipeForm.hidden = true;
+  editMessage.textContent = "";
+}
 
 
 recipeList.addEventListener("click", async (event: MouseEvent) => {
@@ -199,7 +306,7 @@ recipeList.addEventListener("click", async (event: MouseEvent) => {
     return;
   }
 
-  // Доп. блок отзывов: Удаление отзыва 
+  // Доп. блок отзывов: Удаление отзыва
   if (action === "delete-review") {
     const recipeId = button.dataset.recipeId;
     const reviewId = button.dataset.reviewId;
@@ -215,7 +322,21 @@ recipeList.addEventListener("click", async (event: MouseEvent) => {
   const id = button.dataset.id;
   if (!id) return;
 
-  
+  if (action === "details") {
+    showRecipeDetails(id);
+    return;
+  }
+
+  recentRecipesContainer.addEventListener("click", (event: MouseEvent) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const button = target.closest<HTMLButtonElement>('button[data-action="details"]');
+  const id = button?.dataset.id;
+  if (id) {
+    showRecipeDetails(id);
+  }
+});
+
   try {
     if (action === "favorite") {
       const current = state.recipes.find((recipe) => recipe.id === id);
@@ -243,16 +364,7 @@ recipeList.addEventListener("click", async (event: MouseEvent) => {
       const current = state.recipes.find((recipe) => recipe.id === id);
       if (!current) return;
 
-      editRecipeId.value = current.id;
-      editRecipeTitle.value = current.title;
-      editRecipeCategory.value = current.category;
-      editRecipeServings.value = String(current.servings);
-      editRecipeTime.value = String(current.cookingTime);
-      editRecipeIngredients.value = current.ingredients.join(", ");
-      editRecipeInstructions.value = current.instructions;
-      editMessage.textContent = "";
-      editRecipeForm.hidden = false;
-      editRecipeForm.scrollIntoView({ behavior: "smooth", block: "center" });
+      openEditForm(current);
     }
   } catch (error: unknown) {
     formMessage.className = "error";
@@ -285,9 +397,13 @@ recipeList.addEventListener("submit", (event: SubmitEvent) => {
 
 
 cancelEditButton.addEventListener("click", () => {
-  editRecipeForm.reset();
-  editRecipeForm.hidden = true;
-  editMessage.textContent = "";
+  if (
+    editFormDirty &&
+    !window.confirm("Отменить редактирование? Несохранённые изменения пропадут.")
+  ) {
+    return;
+  }
+  closeEditForm();
 });
 
 editRecipeForm.addEventListener("submit", async (event) => {
@@ -315,15 +431,19 @@ editRecipeForm.addEventListener("submit", async (event) => {
     updateRecipes((list) =>
       list.map((recipe) => (recipe.id === id ? updated : recipe))
     );
-    editRecipeForm.reset();
-    editRecipeForm.hidden = true;
+    editFormDirty = false;
+    closeEditForm();
     formMessage.textContent = "Изменения сохранены.";
   } catch (error: unknown) {
     editMessage.textContent = errorMessage(error);
   }
 });
 
-
+window.addEventListener("beforeunload", (event: BeforeUnloadEvent) => {
+  if (!editFormDirty) return;
+  event.preventDefault();
+  event.returnValue = "";
+});
 
 recipeForm.addEventListener("submit", async (event: SubmitEvent) => {
   event.preventDefault();
@@ -417,4 +537,6 @@ async function init(): Promise<void> {
   }
 }
 
-void init();
+initAuth(() => {
+  void init();
+});
